@@ -191,22 +191,25 @@ public:
     try {
       SetFrameCallback(false);
       CancelPointers();
-      if (text_) session_.SetPlatformTextInput(nullptr);
+      if (text_) session_->SetPlatformTextInput(nullptr);
     } catch (...) {
     }
+    // Frames may retain this object while an encoding task drains. Retire its UI now.
+    session_.reset();
+    text_.reset();
   }
 
 private:
   void SetFrameCallback(bool enabled) {
     if (enabled && options_.live) {
-      session_.SetFrameCallback([weak = weak_from_this()] {
+      session_->SetFrameCallback([weak = weak_from_this()] {
         if (auto self = weak.lock()) {
           self->dirty_ = true;
           self->ScheduleFrame();
         }
       });
     } else {
-      session_.SetFrameCallback({});
+      session_->SetFrameCallback({});
     }
   }
 
@@ -219,7 +222,7 @@ private:
     ++configuration_generation_;
     if (viewport.size != options_.viewport.size) {
       CancelPointers();
-      session_.Resize(viewport.size);
+      session_->Resize(viewport.size);
       ++viewport_revision_;
     }
     options_.viewport = std::move(viewport);
@@ -241,7 +244,7 @@ private:
   }
 
   void UpdateTextEndpoint() {
-    if (text_) session_.SetPlatformTextInput(visible_ && input_focused_ ? text_ : nullptr);
+    if (text_) session_->SetPlatformTextInput(visible_ && input_focused_ ? text_ : nullptr);
   }
 
   void ScheduleFrame() {
@@ -274,7 +277,7 @@ private:
     };
     if (info.format == FrameFormat::DrawingCommands) {
       std::optional<Bytes> commands;
-      session_.WithFrame([&](const RenderFrame& frame) { commands = EncodeDrawingCommands(frame); });
+      session_->WithFrame([&](const RenderFrame& frame) { commands = EncodeDrawingCommands(frame); });
       if (commands) {
         info.pixel_width = PixelExtent(viewport.size.width, viewport.pixel_scale);
         info.pixel_height = PixelExtent(viewport.size.height, viewport.pixel_scale);
@@ -286,7 +289,7 @@ private:
       info.format = FrameFormat::Rgba8;
     }
 
-    auto image = session_.RenderBitmap(viewport.pixel_scale);
+    auto image = session_->RenderBitmap(viewport.pixel_scale);
     if (!image.Succeeded()) {
       const auto code = image.Error() == SnapshotError::UnsupportedContent
           ? RenderErrorCode::UnsupportedContent : RenderErrorCode::RenderFailure;
@@ -370,13 +373,13 @@ private:
         result.handled = Pointer(*pointer);
         result.dispatched = result.handled;
       } else if (const auto* scroll = std::get_if<ScrollInputEvent>(&input)) {
-        if (Contains(scroll->position)) result.consumed_scroll = session_.SendScrollInput(*scroll);
+        if (Contains(scroll->position)) result.consumed_scroll = session_->SendScrollInput(*scroll);
       } else if (input_focused_) {
         const auto& key = std::get<KeyEvent>(input);
         if (key.type > KeyEventType::Up || key.key > Key::NumpadClear || key.text.size() > 4096) {
           throw ProtocolError("Invalid render key event");
         }
-        result.handled = session_.SendKeyEvent(key);
+        result.handled = session_->SendKeyEvent(key);
       } else {
         result.dispatched = false;
       }
@@ -404,7 +407,7 @@ private:
       if (event.type != PointerEventType::Down && event.type != PointerEventType::Move) return false;
       if (event.type == PointerEventType::Down && pointers_.size() >= 32) return false;
     }
-    session_.SendPointerEvent(event);
+    session_->SendPointerEvent(event);
     if (event.type == PointerEventType::Cancel ||
         (event.type == PointerEventType::Up && event.pressed_buttons == PointerButton::None)) {
       pointers_.erase(event.pointer_id);
@@ -420,7 +423,7 @@ private:
       event.type = PointerEventType::Cancel;
       event.pressed_buttons = PointerButton::None;
       event.changed_button = PointerButton::None;
-      session_.SendPointerEvent(event);
+      session_->SendPointerEvent(event);
     }
   }
 
@@ -436,7 +439,7 @@ private:
     decoder.Finish();
     AcceptSequence(result.sequence);
     result.session_id = batch.session_id;
-    result.result = visible_ && text_ ? session_.SendTextInputCommands(batch)
+    result.result = visible_ && text_ ? session_->SendTextInputCommands(batch)
                                      : TextInputApplyResult{TextInputResultCode::SessionMismatch};
     channel_->Send(Message::TextResult, id_, result);
     ScheduleText();
@@ -458,13 +461,13 @@ private:
       auto snapshot = text_->current;
       if (snapshot) {
         const auto session_id = snapshot->state.session_id;
-        snapshot->context = session_.QueryTextInputContext(session_id, 0, 0);
+        snapshot->context = session_->QueryTextInputContext(session_id, 0, 0);
         if (snapshot->configuration.secure) {
           snapshot->context.text.clear();
         } else {
           const auto start = snapshot->context.total_length <= 4096
               ? 0 : std::max<TextOffset>(0, snapshot->state.selection.active - 2048);
-          snapshot->context = session_.QueryTextInputContext(session_id, start, 4096);
+          snapshot->context = session_->QueryTextInputContext(session_id, start, 4096);
         }
       }
       channel_->Send(Message::Text, id_, std::move(snapshot));
@@ -479,7 +482,7 @@ private:
   }
 
   std::uint64_t id_;
-  OffscreenSession session_;
+  std::optional<OffscreenSession> session_;
   RenderOptions options_;
   TaskScope tasks_;
   std::shared_ptr<Channel> channel_;
@@ -530,6 +533,7 @@ public:
     auto sessions = std::move(sessions_);
     for (auto& [id, session] : sessions) session->Close();
     channel_->Stop();
+    entry_resolver_ = {};
     try {
       if (auto callback = std::exchange(closed_callback_, {})) callback();
     } catch (...) {

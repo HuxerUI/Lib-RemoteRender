@@ -341,12 +341,14 @@ private:
 
 RenderSubscription::RenderSubscription(std::function<void()> cancel) : cancel_(std::move(cancel)) {}
 
-RenderSubscription::RenderSubscription(RenderSubscription&&) noexcept = default;
+// Transfer cancellation explicitly. A moved-from function may still contain its target.
+RenderSubscription::RenderSubscription(RenderSubscription&& other) noexcept
+    : cancel_(std::exchange(other.cancel_, {})) {}
 
 RenderSubscription& RenderSubscription::operator=(RenderSubscription&& other) noexcept {
   if (this != &other) {
     Reset();
-    cancel_ = std::move(other.cancel_);
+    cancel_ = std::exchange(other.cancel_, {});
   }
   return *this;
 }

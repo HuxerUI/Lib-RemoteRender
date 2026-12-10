@@ -300,9 +300,13 @@ private:
 };
 
 LocalRenderListener LocalRenderListener::Create() {
-  char directory[] = "/tmp/huxerui-render-XXXXXXXXXX";
-  CheckSystem(mkdtemp(directory) != nullptr, "Create private render directory");
-  return LocalRenderListener(std::make_shared<Impl>(directory));
+#if defined(__ANDROID__)
+  auto directory = UseApplication().Directories().cache_directory.Child("rr-XXXXXXXXXX").Path();
+#else
+  std::string directory = "/tmp/huxerui-render-XXXXXXXXXX";
+#endif
+  CheckSystem(mkdtemp(directory.data()) != nullptr, "Create private render directory");
+  return LocalRenderListener(std::make_shared<Impl>(std::move(directory)));
 }
 
 LocalRenderListener::LocalRenderListener(std::shared_ptr<Impl> impl) : impl_(std::move(impl)) {}
