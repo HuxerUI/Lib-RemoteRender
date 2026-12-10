@@ -1,50 +1,119 @@
 # Lib-RemoteRender
 
-Lib-RemoteRender mounts an ordinary HuxerUI `View` on the producing application's thread. The client can use the same session for an IDE preview, a snapshot, or a `RemoteView` embedded in a HuxerUI host.
+Lib-RemoteRender brings interactive HuxerUI components into a host application or an IDE preview. The producing application mounts a `View` on its own application thread, publishes frames over a duplex connection, and handles input from the receiver. Each session mounts an independent component tree. The library also provides a windowless PNG snapshot runner.
 
-Use `<huxerui/remote_render.h>` with `HuxerUI::RemoteRender`, or `import RemoteRender;` with mcpp. The public namespace is `huxerui::remote_render`. Build both peers against the public HuxerUI 0.5.5 SDK. PluginKit's desktop host and worker package use the matching **shared** SDK.
+## Installation
 
-Pass an established `RenderStreams` to `RenderClient::Connect()` on the side that opens sessions and receives frames. Pass the server's `RenderStreams` to `RenderServer::Attach()` on the side that mounts components and publishes frames.
+Build both peers with the HuxerUI 0.5.5 SDK. In a CMake application, load the SDK with `find_package(HuxerUI CONFIG REQUIRED)` and add one of the following calls after `huxerui_add_app()`. Replace `my_app` with your application target.
 
-For caller-provided asynchronous streams, build `RenderStreams{.input = std::move(input), .output = std::move(output)}`. For the built-in local transport, create a `LocalRenderListener`, deliver its address to the peer, and use `Accept()` at the listener and `ConnectLocalRender()` at the peer. The listener creates a Unix socket on Unix platforms and a named pipe on Windows. Pass the complete `RenderStreams` to preserve the shared-frame capability where available. `ConnectLocalRenderSocket()` and `AdoptRenderSocket()` are available for Unix socket integrations.
+### Pin a tag
 
-Call `OpenSession(entry_id, options)` to select the component by its stable UTF-8 entry ID. The server's `RenderServer::EntryResolver` maps that ID to a `ViewFactory`. One connection can open sessions for different IDs, and each successful open mounts an independent component tree.
+Set `LIB_REMOTE_RENDER_TAG` to an existing Lib-RemoteRender tag, such as a release tag.
 
-Set `RenderOptions::resource_configuration` to override locale and resource density for the mounted component. When `RemoteView` updates the session viewport, it uses the host's measured content size and `RemoteViewOptions::pixel_scale`. For a fixed viewport, set `resize_to_fit` to false and supply the viewport through the session.
+```cmake
+huxerui_use_library(my_app
+    TARGET HuxerUI::RemoteRender
+    URL "https://github.com/HuxerUI/Lib-RemoteRender.git"
+    TAG "${LIB_REMOTE_RENDER_TAG}"
+)
+```
 
-## Preview
+### Pin a commit
 
-Build the example with CMake and the HuxerUI SDK.
+Use the full 40-character SHA of the revision you want to build.
+
+```cmake
+huxerui_use_library(my_app
+    TARGET HuxerUI::RemoteRender
+    URL "https://github.com/HuxerUI/Lib-RemoteRender.git"
+    COMMIT "9d5fb614b11e080a7c0562e7b5bd2eebcc780aa6"
+)
+```
+
+Include `<huxerui/remote_render.h>` for the core API and `<huxerui/remote_render_local.h>` for local transport and desktop preview. With mcpp, use `import RemoteRender;`. The public namespace is `huxerui::remote_render`.
+
+## Quick start
+
+Create a connected pair of `RenderStreams` endpoints. On the producing application's thread, attach a server and resolve each requested UTF-8 entry ID to a `ViewFactory`.
+
+```cpp
+#include <huxerui/huxerui.h>
+#include <huxerui/remote_render.h>
+
+#include <utility>
+
+using namespace huxerui;
+using namespace huxerui::remote_render;
+
+RenderServer AttachPanelServer(RenderStreams streams) {
+  return RenderServer::Attach(UseApplication(), [](std::string_view entry_id) -> ViewFactory {
+    if (entry_id == "panel") return []() -> View { return Text("Rendered by the producer"); };
+    return {};
+  }, std::move(streams));
+}
+```
+
+On the receiving application's thread, connect the other endpoint and open the entry. Use `RemoteView()` to embed the session in the host's UI.
+
+```cpp
+auto client = RenderClient::Connect(std::move(client_streams));
+auto session = client.OpenSession("panel");
+auto panel = RemoteView(session).With(Frame{.width = 320.0F, .height = 240.0F});
+```
+
+Keep the server and client alive for the lifetime of the session. `RemoteView` displays frames and forwards pointer, wheel, keyboard, and text input. To consume frames directly, subscribe with `RenderSession::Subscribe()` before returning control to the event loop and retain the returned `RenderSubscription` for as long as you need callbacks.
+
+### Connect the peers
+
+- **Same machine.** Create a single-peer `LocalRenderListener`, pass its `Address()` to the peer, and await `Accept()` on the listener side and `ConnectLocalRender(address)` on the peer. The listener uses a Unix socket on Apple and Linux-based platforms and a named pipe on Windows. Pass the complete `RenderStreams` value to preserve shared-frame support where available. POSIX integrations can also use `ConnectLocalRenderSocket()` or `AdoptRenderSocket()`.
+- **Existing transport.** Construct a `RenderStreams` endpoint with an `AsyncInputStream` and an `AsyncOutputStream`. The transport must preserve byte order in each direction and report peer closure. Receivers outside HuxerUI can implement the wire format directly. [Byte protocol](docs/protocol.md)
+
+### Configure the session
+
+- `RemoteView` uses the host's measured content size and `RemoteViewOptions::pixel_scale` by default. Set `resize_to_fit` to `false` and supply a session viewport when you need a fixed layout size. Set `RenderOptions::resource_configuration` to override the mounted component's locale and resource density.
+- Set `RenderOptions::live` to `false` for on-demand rendering. The session publishes an initial frame and responds to `RequestFrame()` and viewport changes.
+- Custom receivers should pass the displayed frame's `viewport_revision` with pointer, wheel, and key events. `InputResult` reports dispatch and the consumed scroll delta. `RemoteViewOptions::remaining_scroll` can hand the remaining delta back to the host. The text bridge uses a bounded IME cache, and secure editors withhold surrounding text.
+
+## Frame formats
+
+Set `RenderOptions::preferred_format` when opening a session to request a frame format.
+
+| Format | Behavior |
+| --- | --- |
+| `FrameFormat::Rgba8` | Default. Uses shared memory when both peers support it. The byte stream can send a full frame or a rectangular update against an acknowledged RGBA8 frame. A rejected shared mapping retries the same frame over the byte stream. |
+| `FrameFormat::DrawingCommands` | Replays portable shapes, strokes, clips, transforms, and immutable raster images in the host Canvas. Text, arbitrary paths, effects, and other unsupported operations fall back to capture of the complete frame as RGBA8. |
+| `FrameFormat::Png` | Produces lossless encoded frames for screenshots and image consumers. |
+
+Inspect `RemoteFrameInfo::format` for the delivered format and `RemoteFrameInfo::transfer` for its transport. `RemoteFrame::ToBitmapAsync()` returns a bitmap for any supported format. The server reports an error if the SDK cannot capture the complete frame. The server keeps at most one frame per session awaiting acknowledgment, while control messages can pass between frame chunks.
+
+## Examples
+
+### Preview
+
+Build the [Preview example](examples/preview) with the HuxerUI SDK and run `example_remote_render` to see an embedded remote view.
 
 ```sh
 cmake -S examples/preview -B build/preview -DHUXERUI_HOME=/path/to/huxerui-sdk
 cmake --build build/preview --target example_remote_render
 ```
 
-Run the built executable normally to view the embedded example. On macOS the executable is `example_remote_render.app/Contents/MacOS/example_remote_render`, on Linux it is `example_remote_render`, and on Windows it is `example_remote_render.exe`. The Windows example connects its embedded client and server with in-process `RenderStreams`.
-
-The macOS, Linux, and Windows entry points also support windowless snapshots and live IDE preview.
+The macOS, Linux, and Windows entry points also support windowless PNG snapshots and live IDE preview. To add these modes to your application, call `RunRenderPreview()` before `RunApplication()` and supply a resolver for your compiled entries.
 
 ```sh
 example_remote_render --render-output preview.png --render-entry controls \
     --render-size 320x240 --render-scale 2
 ```
 
-A project adds these options to its desktop entry point by including `<huxerui/remote_render_local.h>`, calling `RunRenderPreview()` before `RunApplication()`, and supplying an `EntryResolver` for its compiled components. For a static snapshot, `--render-entry` supplies the entry ID. Use `--render-resources DIRECTORY` to give the windowless runner the build's compiled resource package. For live preview, create a private `LocalRenderListener`, start the executable with `--render-connect ADDRESS` using the value of `Address()`, and pass the listener's accepted `RenderStreams` to `RenderClient::Connect()`. The IDE owns incremental build, diagnostics, process replacement, and the listener. See the [byte protocol](docs/protocol.md) for a receiver outside HuxerUI.
+Use `--render-resources DIRECTORY` when the runner needs the compiled resource package. For live preview, have the IDE create a `LocalRenderListener`, launch the app with `--render-connect ADDRESS`, and attach a `RenderClient` to the accepted streams. The IDE selects the entry through `OpenSession()`.
 
-## PluginKit
+### PluginKit worker
 
-The example host publishes `examples/pluginkit/include/huxerui/remote_render_extension.h` with `hpk_add_sdk()`, registers `RenderExtensions`, and opens the selected extension with PluginKit. The worker implements `RenderExtension` using `WorkerRenderExtension` from the same example include directory and supplies an `EntryResolver` for factories compiled into the package. The resolver can capture the activation's `PluginContext::Resources()` when the component needs package-local resources.
+The [PluginKit example](examples/pluginkit) supplies an extension contract, a host, and an independently packaged worker. One PluginKit call passes the host's single-use listener address to the worker. The worker retains the render server and the host opens sessions over the resulting connection. Use the same shared HuxerUI SDK and build configuration for both. Close the render client and release the extension handle before shutting down the plugin manager.
 
-`ConnectPluginRender()` uses one managed call to give the worker a one-use, private listener address. The host and worker pass `RenderStreams` to the same client and server APIs used by other consumers. An integration with its own duplex IPC can supply those streams directly. The worker retains its `RenderServer` on the extension instance. The host retains its PluginKit extension handle and `RenderClient` for the displayed session. Close the client and release the extension handle before closing the plugin manager. Worker exit closes the render connection and retires client sessions. Each activation uses a fresh channel.
+## Tests
 
-The [PluginKit example](examples/pluginkit) contains the host and independently packaged worker.
+Build `tests/` with the same `HUXERUI_HOME` and run CTest on macOS, Linux, or Windows. The suite covers Canvas replay, shared-frame delivery, pixel fallback, and hosted input. Run `python3 tests/preview_connection.py PATH_TO_EXECUTABLE` against the built Preview example for the cross-process protocol regression.
 
-## Frame and interaction contracts
+## License
 
-- Set `RenderOptions::preferred_format` to `DrawingCommands` for direct playback in the host's `RemoteView` Canvas. It supports solid rectangles, circles, line and arc strokes, uniform rounded borders and clips, transforms, and immutable raster images. Prepared text, arbitrary paths, unsupported paints and effects, and group opacity trigger RGBA8 capture of the complete frame. The producer reports an error when the SDK cannot capture all required content. Read `RemoteFrameInfo::format` for the actual format or await `RemoteFrame::ToBitmapAsync()` to obtain a bitmap.
-- Real-time RGBA8 uses a reusable shared allocation when both peers negotiate it. Desktop Unix sockets transfer the allocation's descriptor. On Windows, the named pipe carries the identifier of a read-only view of the producer's file mapping. The receiver copies the pixels before acknowledging the frame. Without a shared mapping, `FrameTransfer::ByteStream` carries a full frame or a rectangular update against the acknowledged RGBA8 baseline. A rejected mapping retries the same captured frame in full. Use PNG for static screenshots or request `FrameFormat::Png` explicitly.
-- The server issues at most one outstanding frame per session. Control messages can pass between frame chunks. Resize, visibility, and teardown keep control and input ordered.
-- `RemoteView` maps the displayed rectangle to producer logical coordinates and can return unconsumed wheel movement to the host. Custom receivers can forward input through `SendPointerEvent()`, `SendScrollEvent()`, and `SendKeyEvent()` using the displayed frame's viewport revision. The producer checks it against the current published viewport. The text bridge relays edits through `SendTextInputCommands()` and uses a bounded application-thread cache for immediate IME queries. Secure editors withhold surrounding text.
-
-Run the cross-process preview regression with `python3 tests/preview_connection.py PATH_TO_EXECUTABLE`. On macOS, Linux, or Windows, build the tests in `tests/` with the same `HUXERUI_HOME` CMake setting and run CTest for direct Canvas playback, shared-frame delivery, and pixel fallback.
+Lib-RemoteRender is available under the [MIT license](LICENSE).
