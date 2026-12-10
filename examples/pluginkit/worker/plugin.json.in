@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "id": "example.remoterender",
+  "version": "0.1.0",
+  "target": "@package_target@",
+  "execution_modes": ["worker_process"],
+  "cpp_abi": "@cpp_abi@",
+  "extensions": [
+    {"point": "org.huxerui.remoterender.components"}
+  ]
+}

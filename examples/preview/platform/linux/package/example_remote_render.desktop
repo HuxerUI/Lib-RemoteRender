@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=RemoteRender Preview
+Exec=example_remote_render
+Icon=example_remote_render
+Categories=Utility;
+Terminal=false

@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.24)
+project(remoterender_pluginkit_worker LANGUAGES CXX)
+
+set(HUXERUI_HOME "$ENV{HUXERUI_HOME}" CACHE PATH "Matching shared HuxerUI SDK")
+set(PLUGIN_SDK "" CACHE PATH "Published PluginKit SDK from the example host")
+set(remoterender_root "${CMAKE_CURRENT_LIST_DIR}/../../..")
+
+find_package(HuxerUI CONFIG REQUIRED COMPONENTS shared HINTS "${HUXERUI_HOME}")
+add_subdirectory("${remoterender_root}" remoterender)
+add_library(remoterender-worker SHARED plugin.cpp)
+target_link_libraries(remoterender-worker PRIVATE HuxerUI::RemoteRender)
+target_include_directories(remoterender-worker PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../include")
+include("${PLUGIN_SDK}/PluginKit.cmake")
+hpk_add_plugin(remoterender-worker SDK "${PLUGIN_SDK}" MANIFEST plugin.json.in)
+huxerui_enable_codegen(remoterender-worker)
