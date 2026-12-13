@@ -4,7 +4,7 @@ Lib-RemoteRender brings interactive HuxerUI components into a host application o
 
 ## Installation
 
-Build both peers with the HuxerUI 0.5.5 SDK. In a CMake application, load the SDK with `find_package(HuxerUI CONFIG REQUIRED)` and add one of the following calls after `huxerui_add_app()`. Replace `my_app` with your application target.
+The mcpp build uses HuxerUI 0.6.1. Build both peers against the same SDK revision. In a CMake application, load the SDK with `find_package(HuxerUI CONFIG REQUIRED)` and add one of the following calls after `huxerui_add_app()`. Replace `my_app` with your application target.
 
 ### Pin a tag
 
@@ -20,13 +20,13 @@ huxerui_use_library(my_app
 
 ### Pin a commit
 
-Use the full 40-character SHA of the revision you want to build.
+Set `LIB_REMOTE_RENDER_COMMIT` to the full 40-character SHA of the revision you want to build.
 
 ```cmake
 huxerui_use_library(my_app
     TARGET HuxerUI::RemoteRender
     URL "https://github.com/HuxerUI/Lib-RemoteRender.git"
-    COMMIT "9d5fb614b11e080a7c0562e7b5bd2eebcc780aa6"
+    COMMIT "${LIB_REMOTE_RENDER_COMMIT}"
 )
 ```
 

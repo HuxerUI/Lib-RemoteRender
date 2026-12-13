@@ -29,7 +29,8 @@ Task<Bitmap> FrameToBitmap(RemoteFrameInfo info, Bytes data, Bitmap pixels) {
       co_return co_await image.DecodeAsync();
     }
     case FrameFormat::DrawingCommands: {
-      PaintSequence drawing;
+      // Use the scene drawing type across SDK versions.
+      decltype(RenderNode::content) drawing;
       PaintContext paint(drawing, {0, 0, info.viewport.width, info.viewport.height});
       detail::ReplayDrawingCommands(detail::DecodeDrawingCommands(data), paint);
       paint.Finish();
