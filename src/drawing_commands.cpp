@@ -114,9 +114,9 @@ private:
     }, command.image);
   }
 
-  bool Paint(const decltype(RenderNode::content)& sequence) {
+  bool Paint(const Drawing& drawing) {
     if (!WithinBudget()) return false;
-    for (const auto& command : sequence.Commands()) {
+    for (const auto& command : drawing.Commands()) {
       if (auto rectangle = std::get_if<DrawRectCommand>(&command)) {
         auto color = std::get_if<Color>(&rectangle->brush.Get());
         if (!color) return false;

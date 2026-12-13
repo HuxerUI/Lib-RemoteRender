@@ -9,7 +9,7 @@ name = "RemoteRender Preview"
 id   = "org.huxerui.lib.remoterender.preview"
 
 [dependencies]
-huxerui.huxerui = "0.6.1"
+huxerui.huxerui = { git = "https://github.com/HuxerUI/HuxerUI.git", rev = "c2c5083c22fafe41c16d9ff1ef499bd8235006fb" }
 RemoteRender = { path = "../.." }
 
 # `app` is a program on the desktop and the Web and the application's shared library on Android.
