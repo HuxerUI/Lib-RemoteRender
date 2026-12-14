@@ -141,7 +141,7 @@ Task<void> StartPreview(PreviewRuntime& runtime, PreviewOptions options, RenderS
     auto session = UseApplication().CreateOffscreenSession(std::move(factory), options.size);
     auto image = session.RenderBitmap(options.scale);
     if (!image.Succeeded()) throw std::runtime_error("Could not render the complete preview");
-    if (!co_await image.Value().SaveAsync(File(options.output), ImageEncodeOptions{})) {
+    if (!co_await image->SaveAsync(File(options.output), ImageEncodeOptions{})) {
       throw std::runtime_error("Could not save the preview PNG");
     }
   } catch (const std::exception& error) {

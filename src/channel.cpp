@@ -84,7 +84,7 @@ Task<Bytes> Channel::ReadExactly(Channel& channel, std::size_t count) {
   while (buffer.size() < count) {
     auto read = co_await channel.input_.ReadAsync(count - buffer.size());
     if (!read.Succeeded()) throw std::runtime_error(read.Error().message);
-    if (read.Value().empty()) throw std::runtime_error("Render transport closed");
+    if (read->empty()) throw std::runtime_error("Render transport closed");
     auto& chunk = read.Value();
     buffer.insert(buffer.end(), chunk.begin(), chunk.end());
   }

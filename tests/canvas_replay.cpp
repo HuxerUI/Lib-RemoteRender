@@ -201,7 +201,7 @@ Task<void> CheckFrame(RenderClient& client, std::string entry_id, ViewFactory fa
   for (unsigned attempt = 0; attempt < 200; ++attempt) {
     const auto frame = session.LatestFrame();
     const auto received = host.RenderBitmap(1);
-    if (frame && received.Succeeded() && std::ranges::equal(expected.Value().Pixels(), received.Value().Pixels())) {
+    if (frame && received.Succeeded() && std::ranges::equal(expected->Pixels(), received->Pixels())) {
       Require(frame->info.format == format, "Unexpected frame representation");
       Require(frame->info.transfer == transfer, "Unexpected frame transport");
       host.WithFrame([vector = format == FrameFormat::DrawingCommands](const RenderFrame& rendered) {
@@ -278,7 +278,7 @@ Task<void> CheckHostedTextInput(RenderClient& client, const std::string& text) {
   for (unsigned attempt = 0; attempt < 100 && !displayed; ++attempt) {
     const auto image = host.RenderBitmap(1);
     Require(image.Succeeded(), "The host could not render the editor");
-    displayed = std::ranges::any_of(image.Value().Pixels(), [](std::byte value) { return value != std::byte{}; });
+    displayed = std::ranges::any_of(image->Pixels(), [](std::byte value) { return value != std::byte{}; });
     if (displayed) break;
     co_await Delay(std::chrono::milliseconds(10));
   }
