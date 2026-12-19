@@ -53,8 +53,8 @@ public:
     if (!node.children.empty()) {
       for (const auto& clip : node.child_clips) {
         auto rect = std::get_if<PushClipCommand>(&clip);
-        if (!rect) return false;
-        Write(Operation::PushClip, rect->rect, rect->corner_radius);
+        if (!rect || !rect->corner_radii.IsUniform()) return false;
+        Write(Operation::PushClip, rect->rect, rect->corner_radii.top_left);
         if (!WithinBudget()) return false;
       }
       PushTransform(node.children_transform);
@@ -119,8 +119,8 @@ private:
     for (const auto& command : drawing.Commands()) {
       if (auto rectangle = std::get_if<DrawRectCommand>(&command)) {
         auto color = std::get_if<Color>(&rectangle->brush.Get());
-        if (!color) return false;
-        Write(Operation::Rectangle, rectangle->rect, *color, rectangle->corner_radius);
+        if (!color || !rectangle->corner_radii.IsUniform()) return false;
+        Write(Operation::Rectangle, rectangle->rect, *color, rectangle->corner_radii.top_left);
       } else if (auto circle = std::get_if<DrawCircleCommand>(&command)) {
         Write(Operation::Circle, circle->center, circle->radius, circle->color);
       } else if (auto line = std::get_if<DrawLineCommand>(&command)) {
@@ -130,12 +130,13 @@ private:
         if (arc->style.dash_pattern.size() > maximum_dash_count) return false;
         Write(Operation::Arc, arc->center, arc->radius, arc->start_angle, arc->sweep_angle, arc->color, arc->style);
       } else if (auto border = std::get_if<DrawBorderCommand>(&command)) {
-        if (border->style.dash_pattern.size() > maximum_dash_count) return false;
-        Write(Operation::Border, border->rect, border->color, border->style, border->corner_radius);
+        if (!border->corner_radii.IsUniform() || border->style.dash_pattern.size() > maximum_dash_count) return false;
+        Write(Operation::Border, border->rect, border->color, border->style, border->corner_radii.top_left);
       } else if (auto image = std::get_if<DrawImageCommand>(&command)) {
         if (!WriteImage(*image)) return false;
       } else if (auto clip = std::get_if<PushClipCommand>(&command)) {
-        Write(Operation::PushClip, clip->rect, clip->corner_radius);
+        if (!clip->corner_radii.IsUniform()) return false;
+        Write(Operation::PushClip, clip->rect, clip->corner_radii.top_left);
       } else if (std::holds_alternative<PopClipCommand>(command)) {
         Write(Operation::PopClip);
       } else if (auto transform = std::get_if<PushTransformCommand>(&command)) {
@@ -244,10 +245,12 @@ DrawingProgram DecodeDrawingCommands(std::span<const std::byte> bytes) {
       }
       case Operation::Border: {
         DrawBorderCommand border;
-        decoder(border.rect, border.color, border.style, border.corner_radius);
-        if (!ValidBounds(border.rect) || border.corner_radius < 0 || !ValidStroke(border.style)) {
+        float radius;
+        decoder(border.rect, border.color, border.style, radius);
+        if (!ValidBounds(border.rect) || radius < 0 || !ValidStroke(border.style)) {
           throw ProtocolError("Invalid border");
         }
+        border.corner_radii = CornerRadii{radius};
         commands.emplace_back(std::move(border));
         break;
       }
@@ -291,7 +294,7 @@ void ReplayDrawingCommands(const DrawingProgram& commands, PaintContext& paint) 
     std::visit([&paint](const auto& operation) {
       using T = std::decay_t<decltype(operation)>;
       if constexpr (std::is_same_v<T, DrawRectCommand>) {
-        paint.DrawRect(operation.rect, operation.brush, CornerRadii{operation.corner_radius});
+        paint.DrawRect(operation.rect, operation.brush, operation.corner_radii);
       } else if constexpr (std::is_same_v<T, DrawCircleCommand>) {
         paint.DrawCircle(operation.center, operation.radius, operation.color);
       } else if constexpr (std::is_same_v<T, DrawLineCommand>) {
@@ -300,13 +303,13 @@ void ReplayDrawingCommands(const DrawingProgram& commands, PaintContext& paint) 
         paint.DrawArc(operation.center, operation.radius, operation.start_angle, operation.sweep_angle, operation.color,
                       operation.style);
       } else if constexpr (std::is_same_v<T, DrawBorderCommand>) {
-        paint.DrawBorder(operation.rect, operation.color, operation.style, CornerRadii{operation.corner_radius});
+        paint.DrawBorder(operation.rect, operation.color, operation.style, operation.corner_radii);
       } else if constexpr (std::is_same_v<T, DrawImageCommand>) {
         std::visit([&](const auto& image) {
           paint.DrawImageRect(image, operation.source, operation.destination, operation.sampling, operation.opacity);
         }, operation.image);
       } else if constexpr (std::is_same_v<T, PushClipCommand>) {
-        paint.PushClip(operation.rect, CornerRadii{operation.corner_radius});
+        paint.PushClip(operation.rect, operation.corner_radii);
       } else if constexpr (std::is_same_v<T, PopClipCommand>) {
         paint.PopClip();
       } else if constexpr (std::is_same_v<T, PushTransformCommand>) {

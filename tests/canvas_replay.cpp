@@ -165,6 +165,12 @@ View Drawing() {
   }).With(Frame{.width = viewport.width, .height = viewport.height});
 }
 
+View AsymmetricDrawing() {
+  return Canvas([](PaintContext& paint, Size size) {
+    paint.DrawRect({0, 0, size.width, size.height}, background, CornerRadii::Top(8));
+  }).With(Frame{.width = viewport.width, .height = viewport.height});
+}
+
 View PathDrawing() {
   return Canvas([](PaintContext& paint, Size size) {
     paint.DrawRect({0, 0, size.width, size.height}, background);
@@ -326,6 +332,7 @@ Task<void> CheckReplay(TestRuntime& runtime, int& result) {
     auto text = std::make_shared<std::string>();
     const auto resolve = [click_count, text](std::string_view entry_id) -> ViewFactory {
       if (entry_id == "drawing") return Drawing;
+      if (entry_id == "corners") return AsymmetricDrawing;
       if (entry_id == "path") return PathDrawing;
       if (entry_id == "button") {
         return [click_count] {
@@ -345,6 +352,7 @@ Task<void> CheckReplay(TestRuntime& runtime, int& result) {
     auto server = RenderServer::Attach(UseApplication(), resolve, std::move(streams));
     auto client = RenderClient::Connect(std::move(receiving));
     co_await CheckFrame(client, "drawing", Drawing, FrameFormat::DrawingCommands, FrameTransfer::ByteStream);
+    co_await CheckFrame(client, "corners", AsymmetricDrawing, FrameFormat::Rgba8, FrameTransfer::SharedMemory);
     co_await CheckFrame(client, "path", PathDrawing, FrameFormat::Rgba8, FrameTransfer::SharedMemory);
     filter->reject = true;
     co_await CheckFrame(client, "path", PathDrawing, FrameFormat::Rgba8, FrameTransfer::ByteStream);
