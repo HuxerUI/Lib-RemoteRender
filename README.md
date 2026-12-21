@@ -2,6 +2,16 @@
 
 Lib-RemoteRender brings interactive HuxerUI components into a host application or an IDE preview. The producing application mounts a `View` on its own application thread, publishes frames over a duplex connection, and handles input from the receiver. Each session mounts an independent component tree. The library also provides a windowless PNG snapshot runner.
 
+## Showcase
+
+![A remote skyline changes from sunset to night. The host narrows the viewport, switches the city lights off and on, then returns to daylight.](docs/showcase/harbor-lights.webp)
+
+Drag the time slider in the [preview](examples/preview), toggle the city lights and choose **Narrow** to resize the same session.
+The inspector tracks the frame dimensions, frame ID and input ID.
+
+The recording uses a separate process to render the scene and shared memory to deliver frames.
+The standalone preview runs both peers in one app and displays **Byte stream**.
+
 ## Installation
 
 Use a HuxerUI SDK that provides `huxerui::Drawing` and build both peers against the same SDK revision. The mcpp manifests pin a HuxerUI 0.6.2 source revision. In a CMake application, load the SDK with `find_package(HuxerUI CONFIG REQUIRED)` and add one of the following calls after `huxerui_add_app()`. Replace `my_app` with your application target.
