@@ -151,14 +151,17 @@ public:
     const Point wheel{event.delta_x, event.delta_y};
     const auto local = node.WindowToLocal(event.position);
     const auto local_end = node.WindowToLocal(event.position + wheel);
+    const auto local_vel = node.WindowToLocal(event.position + event.release_velocity);
     const auto placement = FitFrame(area_, presented_->info.viewport);
-    if (!local || !local_end || placement.IsEmpty() || !placement.Contains(*local)) return false;
+    if (!local || !local_end || !local_vel || placement.IsEmpty() || !placement.Contains(*local)) return false;
     const float scale = placement.width / presented_->info.viewport.width;
     const auto delta = (*local_end - *local) * (1.0F / scale);
+    const auto velocity = (*local_vel - *local) * (1.0F / scale);
     auto mapped = event;
     mapped.position = MapInput(*local, placement);
     mapped.delta_x = delta.x;
     mapped.delta_y = delta.y;
+    mapped.release_velocity = velocity;
     const auto sequence = session_.SendScrollEvent(presented_->info.viewport_revision, mapped);
     if (sequence && options_.remaining_scroll && scroll_.size() < 128) {
       const auto origin = node.LocalToWindow({});

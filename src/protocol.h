@@ -232,7 +232,8 @@ template<class S> void Fields(S& stream, PointerEvent& value) {
 }
 
 template<class S> void Fields(S& stream, ScrollInputEvent& value) {
-  stream(value.position, value.delta_x, value.delta_y, value.modifiers);
+  stream(value.position, value.delta_x, value.delta_y, value.modifiers,
+         value.kind, value.phase, value.release_velocity, value.platform_momentum);
 }
 
 template<class S> void Fields(S& stream, KeyEvent& value) {

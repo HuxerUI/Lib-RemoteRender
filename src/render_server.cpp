@@ -373,6 +373,9 @@ private:
         result.handled = Pointer(*pointer);
         result.dispatched = result.handled;
       } else if (const auto* scroll = std::get_if<ScrollInputEvent>(&input)) {
+        if (scroll->kind > ScrollInputKind::Momentum || scroll->phase > ScrollPhase::Cancel) {
+          throw ProtocolError("Invalid render scroll event");
+        }
         if (Contains(scroll->position)) result.consumed_scroll = session_->SendScrollInput(*scroll);
       } else if (input_focused_) {
         const auto& key = std::get<KeyEvent>(input);
@@ -397,7 +400,7 @@ private:
   }
 
   bool Pointer(const PointerEvent& event) {
-    if (event.type > PointerEventType::Cancel || event.device_kind > PointerDeviceKind::Pen ||
+    if (event.type > PointerEventType::Cancel || event.device_kind > PointerDeviceKind::Trackpad ||
         static_cast<std::uint32_t>(event.pressed_buttons | event.changed_button) > 31) {
       throw ProtocolError("Invalid render pointer event");
     }
