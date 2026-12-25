@@ -251,7 +251,7 @@ View Embedded() {
       Metric("Frame ID", std::to_string(frame->id)),
       Metric("Input ID", std::to_string(input.Get())),
   }.With(Spacing(17), CrossAlign(CrossAxisAlignment::Stretch), Padding(22),
-         Background(colors.surface), CornerRadius(16), Border{.color = colors.surface_container_highest});
+         Background(colors.surface), CornerRadius(16), Border(colors.surface_container_highest));
   View surface = RemoteView(session, {.pixel_scale = pixel_scale}).With(CornerRadius(16), ClipChildren{});
   View panel = Row{
       narrow ? Spacer() : View{},
